@@ -39,8 +39,10 @@ with np.load(f'out/{inversion_dir}final_model.npz', allow_pickle=True) as data:
 
 mesh = discretize.TensorMesh.deserialize(mesh)
 
-# output = np.load(f'out/3dinversion_results_08/InversionModel_2026-07-21-13-51_12.npz', allow_pickle=True)["arr_0"].item()
-# model = output['m']
+output = np.load(f'out/3dinversion_results_10/InversionModel_2026-07-28-19-28_19.npz', allow_pickle=True)["arr_0"].item()
+model = output['m']
+
+print(output.keys())
 
 
 # ============================================================

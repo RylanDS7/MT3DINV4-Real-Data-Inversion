@@ -6,7 +6,8 @@ from mtpy import MTData
 from mtpy.core.mt import MT
 
 fig_dir = "./figures/west_data/"
-stations2invert = np.arange(1130, 1184, 1)
+stations2invert = np.arange(1130, 1294, 1)
+stations2invert = stations2invert[stations2invert != 1240]
 
 # ==================================================
 # Load data
