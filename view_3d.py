@@ -27,7 +27,7 @@ from discretize import TreeMesh, TensorMesh
 from simpeg import utils
 import discretize
 
-inversion_dir = '3dinversion_results_09/'
+inversion_dir = '3dinversion_results_11/'
 
 with np.load(f'out/{inversion_dir}final_model.npz', allow_pickle=True) as data:
     model = data['model']
@@ -39,11 +39,8 @@ with np.load(f'out/{inversion_dir}final_model.npz', allow_pickle=True) as data:
 
 mesh = discretize.TensorMesh.deserialize(mesh)
 
-output = np.load(f'out/3dinversion_results_10/InversionModel_2026-07-28-19-28_19.npz', allow_pickle=True)["arr_0"].item()
-model = output['m']
-
-print(output.keys())
-
+# output = np.load(f'out/3dinversion_results_10/InversionModel_2026-07-28-19-28_19.npz', allow_pickle=True)["arr_0"].item()
+# model = output['m']
 
 # ============================================================
 # CONFIG — edit these paths and options
@@ -81,7 +78,7 @@ SCALAR_RANGE     = (np.log10(10), np.log10(10000))
 # 3-D volume rendering — show the full model (air/inactive cells excluded)
 SHOW_3D_MODEL    = True   # set to True to render the 3-D volume in addition to slices
 MODEL_3D_OPACITY = 0.7    # opacity of the 3-D volume (0 = transparent, 1 = opaque)
-MODEL_3D_CUTOFF  = np.log10(500)    # only render cells whose scalar value is <= this cutoff;
+MODEL_3D_CUTOFF  = np.log10(250)    # only render cells whose scalar value is <= this cutoff;
                           # set to None to render all active cells
 
 # -------------------------------------------------------
@@ -114,7 +111,7 @@ RECEIVER_FILE        =  "/Users/johnkuttai/Dropbox/JohnLindsey/mcr_admm/L2-3d/mc
 RECEIVER_Z_DEFAULT   = 0.0        # elevation used when the array has only 2 columns
 RECEIVER_COLOR       = "white"    # point colour (any PyVista/matplotlib colour string)
 RECEIVER_POINT_SIZE  = 10         # point size in screen pixels
-RECEIVER_LABEL       = "Receivers"  # legend entry label (set to None to hide legend entry)
+RECEIVER_LABEL       = None  # legend entry label (set to None to hide legend entry)
 
 # -------------------------------------------------------
 # CORE CLIPPING — clip the rendered volume to a concave-hull
@@ -277,22 +274,54 @@ sargs = dict(
 )
 
 # 3-D volume (active cells only — NaN air cells are thresholded out)
+# A slider at the top of the window controls the cutoff (log10 resistivity).
 if SHOW_3D_MODEL:
-    upper = MODEL_3D_CUTOFF if MODEL_3D_CUTOFF is not None else np.nanmax(model_plot[np.isfinite(model_plot)])
-    grid_active = grid.threshold(value=upper, scalars=SCALAR_LABEL, method='lower')  # keeps cells <= cutoff, removes NaN
-    plotter.add_mesh(
-        grid_active,
-        scalars=SCALAR_LABEL,
-        cmap=COLORMAP,
-        clim=scalar_range,
-        scalar_bar_args=sargs,
-        show_scalar_bar=True,
-        show_edges=SHOW_MESH_EDGES,
-        edge_color=EDGE_COLOR,
-        edge_opacity=EDGE_OPACITY,
-        line_width=EDGE_LINE_WIDTH,
-        opacity=MODEL_3D_OPACITY,
+    _vol_state = {"scalar_bar_added": False}
+
+    def _update_volume(value):
+        cutoff = float(value)
+        grid_active = grid.threshold(
+            value=cutoff, scalars=SCALAR_LABEL, method="lower"
+        )  # keeps cells <= cutoff, drops NaN
+
+        if grid_active.n_cells == 0:
+            # nothing passes the cutoff: remove the volume actor if present
+            plotter.remove_actor("_3d_model", render=False)
+            return
+
+        plotter.add_mesh(
+            grid_active,
+            name="_3d_model",               # same name -> replaces previous volume
+            scalars=SCALAR_LABEL,
+            cmap=COLORMAP,
+            clim=scalar_range,              # keep colours fixed while sliding
+            scalar_bar_args=sargs,
+            show_scalar_bar=not _vol_state["scalar_bar_added"],
+            show_edges=SHOW_MESH_EDGES,
+            edge_color=EDGE_COLOR,
+            edge_opacity=EDGE_OPACITY,
+            line_width=EDGE_LINE_WIDTH,
+            opacity=MODEL_3D_OPACITY,
+            reset_camera=False,
+        )
+        _vol_state["scalar_bar_added"] = True
+
+    _cutoff_init = (
+        float(MODEL_3D_CUTOFF) if MODEL_3D_CUTOFF is not None
+        else float(scalar_range[1])
     )
+
+    plotter.add_slider_widget(
+        _update_volume,
+        rng=[float(scalar_range[0]), float(scalar_range[1])],
+        value=_cutoff_init,
+        title="3-D cutoff: log10(Resistivity) ≤",
+        pointa=(0.1, 0.93),     # horizontal slider along the top
+        pointb=(0.9, 0.93),
+        fmt="%.2f",
+        style="modern",
+    )
+    _update_volume(_cutoff_init)
 
 x_slices = [s for s in SLICES if s["normal"].lower() == "x"]
 y_slices = [s for s in SLICES if s["normal"].lower() == "y"]
