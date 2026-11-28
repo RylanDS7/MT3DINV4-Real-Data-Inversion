@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 # ---------- what to plot ----------
-final_path = Path(r"out\3dinversion_results_20\final_model.npz")
+final_path = Path(r"out\3dinversion_results_25\final_model.npz")
 out_png = final_path.with_name("final_model_misfit.png")
 
 d = np.load(final_path, allow_pickle=True)
@@ -75,13 +75,4 @@ fig.colorbar(sc, ax=a, label="RMS")
 
 plt.tight_layout()
 plt.savefig(out_png, dpi=150)
-plt.show()
-
-df = int(len(dobs) / 7)
-plt.scatter(dobs[0:df], std[0:df])
-plt.axhline(0.075, color="r", ls=":", label='Floor')
-plt.legend()
-plt.xlabel("Data Observed")
-plt.ylabel("Standard Deviation")
-plt.title("Standard Deviation of High Frequency Data")
 plt.show()

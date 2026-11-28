@@ -27,7 +27,7 @@ from discretize import TreeMesh, TensorMesh
 from simpeg import utils
 import discretize
 
-inversion_dir = '3dinversion_results_21/'
+inversion_dir = '3dinversion_results_25/'
 
 with np.load(f'out/{inversion_dir}final_model.npz', allow_pickle=True) as data:
     model = data['model']
@@ -58,7 +58,7 @@ mesh = discretize.TensorMesh.deserialize(mesh)
 MODEL_TRANSFORM  = "sigma"
 
 # Scalar bar label shown in the plot
-SCALAR_LABEL     = "log10(Resistivity [Ohm·m])"
+SCALAR_LABEL     = "log10(Resistivity)\n[Ohm·m]"
 
 # Value assigned to inactive (air/padding) cells — set to np.nan to hide them
 INACTIVE_VALUE   = np.nan
@@ -450,4 +450,167 @@ if RECEIVER_FILE is not None:
 
 plotter.add_axes(line_width=3)
 plotter.show_grid()
-plotter.show(title="SimPEG Model Viewer")
+# plotter.show(title="SimPEG Model Viewer")
+
+
+
+
+# ============================================================
+# STATIC SCREENSHOT (no sliders, with colour bar)
+# ============================================================
+
+# ---- Screenshot settings -----------------------------------
+SHOT_FILE        = f"out/{inversion_dir}model_view.png"
+SHOT_WINDOW_SIZE = (1920, 1080)        # pixels (width, height)
+
+# Viewing direction in spherical coordinates (degrees).
+# The camera sits on a sphere around the model centre and looks at it:
+#   SHOT_THETA : polar angle from +z (0 = straight down from above,
+#                90 = horizontal, side-on view)
+#   SHOT_PHI   : azimuth from +x (East), counter-clockwise toward +y (North)
+#                (0 = camera to the East, 90 = North, 180 = West, 270 = South)
+SHOT_THETA       = 60.0
+SHOT_PHI         = 225.0               # camera to the SW, looking NE
+SHOT_ZOOM        = 1.25                 # >1 zooms in, <1 zooms out
+SHOT_PARALLEL    = False               # True = orthographic projection
+SHOT_SHIFT_UP = 0.10   # fraction of image height to move the model up (negative = down)
+
+# 3-D volume cutoff (log10 resistivity); cells <= cutoff are shown.
+# Set to None to hide the 3-D volume.
+SHOT_CUTOFF      = np.log10(100)
+
+# Horizontal z-plane elevation (m). Set to None for no z-plane.
+SHOT_Z_PLANE     = None
+
+SHOT_SHOW_RECEIVERS   = True
+SHOT_SHOW_CLIP_POLY   = False
+SHOT_SHOW_OUTLINE     = False
+SHOT_TRANSPARENT_BG   = True
+
+SHOT_TITLE_FONT_SIZE = 28
+SHOT_LABEL_FONT_SIZE = 22
+
+shot_sargs = dict(sargs,
+                  title_font_size=SHOT_TITLE_FONT_SIZE,
+                  label_font_size=SHOT_LABEL_FONT_SIZE)
+# ------------------------------------------------------------
+
+shot = pv.Plotter(off_screen=True, window_size=list(SHOT_WINDOW_SIZE))
+_bar_added = False
+
+# 3-D volume
+if SHOT_CUTOFF is not None:
+    _vol = grid.threshold(value=float(SHOT_CUTOFF), scalars=SCALAR_LABEL, method="lower")
+    if _vol.n_cells > 0:
+        shot.add_mesh(
+            _vol,
+            scalars=SCALAR_LABEL,
+            cmap=COLORMAP,
+            clim=scalar_range,
+            opacity=MODEL_3D_OPACITY,
+            show_edges=SHOW_MESH_EDGES,
+            edge_color=EDGE_COLOR,
+            edge_opacity=EDGE_OPACITY,
+            line_width=EDGE_LINE_WIDTH,
+            scalar_bar_args=shot_sargs,
+            show_scalar_bar=not _bar_added,
+        )
+        _bar_added = True
+    else:
+        print(f"[WARN] No cells <= cutoff {SHOT_CUTOFF:.2f}; volume skipped.")
+
+# Horizontal z-plane
+if SHOT_Z_PLANE is not None:
+    _zb = grid.bounds
+    if not (_zb[4] <= SHOT_Z_PLANE <= _zb[5]):
+        print(f"[WARN] z-plane {SHOT_Z_PLANE} m outside grid z-range "
+              f"[{_zb[4]:.0f}, {_zb[5]:.0f}]; skipped.")
+    else:
+        _slc = grid.slice(
+            normal=[0, 0, 1],
+            origin=[float(mesh_center[0]), float(mesh_center[1]), float(SHOT_Z_PLANE)],
+        )
+        if _slc.n_cells > 0:
+            shot.add_mesh(
+                _slc,
+                scalars=SCALAR_LABEL,
+                cmap=COLORMAP,
+                clim=scalar_range,
+                show_edges=SHOW_MESH_EDGES,
+                edge_color=EDGE_COLOR,
+                edge_opacity=EDGE_OPACITY,
+                line_width=EDGE_LINE_WIDTH,
+                scalar_bar_args=shot_sargs,
+                show_scalar_bar=not _bar_added,
+            )
+            _bar_added = True
+
+# If neither volume nor plane was drawn, still show a colour bar
+if not _bar_added:
+    shot.add_scalar_bar(**sargs)  # needs a mapper; add an invisible dummy
+    # (fallback: draw a hidden point with the colormap so the bar exists)
+    _dummy = pv.PolyData(np.array([grid.center]))
+    _dummy[SCALAR_LABEL] = [scalar_range[0]]
+    shot.add_mesh(_dummy, scalars=SCALAR_LABEL, cmap=COLORMAP, clim=scalar_range,
+                  opacity=0.0, scalar_bar_args=shot_sargs)
+
+if SHOT_SHOW_OUTLINE:
+    shot.add_mesh(grid.outline(), color="black", line_width=1)
+
+if SHOT_SHOW_RECEIVERS and RECEIVER_FILE is not None:
+    shot.add_mesh(
+        pv.PolyData(rx[:, :3].astype(float)),
+        color=RECEIVER_COLOR,
+        point_size=RECEIVER_POINT_SIZE,
+        render_points_as_spheres=True,
+    )
+
+if SHOT_SHOW_CLIP_POLY and clip_polygon_rings is not None:
+    for _ring_xy in clip_polygon_rings:
+        _ring_pts = np.hstack([_ring_xy, np.full((len(_ring_xy), 1), RECEIVER_Z_DEFAULT)])
+        shot.add_mesh(pv.lines_from_points(_ring_pts, close=True),
+                      color=CLIP_POLYGON_COLOR, line_width=3)
+
+shot.add_axes(line_width=3)
+shot.show_grid()
+
+# ---- Camera from spherical angles --------------------------
+_th = np.deg2rad(SHOT_THETA)
+_ph = np.deg2rad(SHOT_PHI)
+_dir = np.array([np.sin(_th) * np.cos(_ph),
+                 np.sin(_th) * np.sin(_ph),
+                 np.cos(_th)])
+_focal = np.array(grid.center)
+_dist = 2.0 * grid.length
+# view-up = +z, except when looking straight down/up (then use the azimuth direction)
+_up = (0, 0, 1) if np.sin(_th) > 1e-3 else (-np.cos(_ph), -np.sin(_ph), 0)
+
+shot.camera.focal_point = _focal
+shot.camera.position = _focal + _dist * _dir
+shot.camera.up = _up
+if SHOT_PARALLEL:
+    shot.enable_parallel_projection()
+shot.reset_camera()            # refit to the scene, keeping the view direction
+shot.camera.zoom(SHOT_ZOOM)
+
+# ---- Shift the model up in the frame -----------------------
+if SHOT_SHIFT_UP:
+    cam = shot.camera
+    _pos = np.array(cam.position)
+    _foc = np.array(cam.focal_point)
+    _view = (_foc - _pos) / np.linalg.norm(_foc - _pos)
+    _upv = np.array(cam.up, dtype=float)
+    _upv -= _upv.dot(_view) * _view          # screen-up direction
+    _upv /= np.linalg.norm(_upv)
+    if cam.parallel_projection:
+        _h = 2.0 * cam.parallel_scale        # visible height in world units
+    else:
+        _h = 2.0 * np.linalg.norm(_foc - _pos) * np.tan(np.deg2rad(cam.view_angle) / 2)
+    _off = -SHOT_SHIFT_UP * _h * _upv        # move the camera down, so the model moves up
+    cam.position = _pos + _off
+    cam.focal_point = _foc + _off
+
+shot.show(auto_close=False)
+shot.screenshot(SHOT_FILE, transparent_background=SHOT_TRANSPARENT_BG)
+shot.close()
+print(f"[INFO] Screenshot saved to {SHOT_FILE}")
